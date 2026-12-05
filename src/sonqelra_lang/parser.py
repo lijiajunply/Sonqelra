@@ -72,6 +72,16 @@ class Parser:
         if k == 'export' and context == 'score':
             self.take(); format_name = self.take('IDENT').value; path = self.take('STRING').value
             return self.node(k, s, (format_name, path))
+        if k == 'tablature' and context == 'track':
+            self.take(); self.take('{'); self.nl(); items=[]
+            while not self.is_('}'):
+                field=self.take('IDENT')
+                if field.value not in ('tuning','frets','capo','fingering','display'):
+                    raise ParseError('Unknown tablature field', field.span)
+                value = self.take('INT' if field.value in ('frets','capo') else 'IDENT')
+                items.append(self.node(field.value, field, int(value.value) if value.kind == 'INT' else value.value))
+                self.end()
+            self.take('}'); return self.node(k,s,None,items)
         if k == 'instrument' and context == 'track': self.take(); return self.node(k,s,self.take('STRING').value)
         if k == 'percussion' and context == 'track':
             self.take(); t=self.take('IDENT')

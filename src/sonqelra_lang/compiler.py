@@ -328,7 +328,22 @@ def _compile_source(source, filename, active):
                         parts[part.kind]=part
                     if 'instrument' not in parts or 'play' not in parts: fail(n,'Track requires instrument and play')
                     music=require(parts['play'],evaluate(parts['play'].children[0],env),'Music')
-                    track=Track(music,parts['instrument'].value,n.value,parts['percussion'].value if 'percussion' in parts else False)
+                    settings = None
+                    if 'tablature' in parts:
+                        from sonqelra.tablature import GuitarConfig, TablatureSettings
+                        tab = parts['tablature']; options = {}
+                        for option in tab.children:
+                            if option.kind in options: fail(option, f'Duplicate {option.kind}')
+                            options[option.kind] = option
+                        for name, expected in (('tuning', 'standard'), ('capo', 0), ('fingering', 'auto'), ('display', 'tab')):
+                            if name in options and options[name].value != expected:
+                                fail(options[name], f'Unsupported {name}')
+                        frets = options['frets'].value if 'frets' in options else 22
+                        if not 1 <= frets <= 2**31 - 1: fail(options['frets'], 'frets must be positive and fit in an integer')
+                        if 'percussion' in parts and parts['percussion'].value:
+                            fail(tab, 'Percussion tracks cannot use tablature')
+                        settings = TablatureSettings(GuitarConfig.standard(frets))
+                    track=Track(music,parts['instrument'].value,n.value,parts['percussion'].value if 'percussion' in parts else False, tablature=settings)
                     try: track.instrument_to_midi_program()
                     except ValueError as exc: raise SemanticError(str(exc),parts['instrument'].span,cause=exc) from exc
                     tracks.append(track)

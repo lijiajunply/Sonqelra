@@ -104,5 +104,18 @@
       "score(\"${1:Score Title}\").fn.${2:function}(${3:arguments})"
     ],
     "description": "Call a function in an imported score"
+  },
+  "Guitar tablature": {
+    "prefix": "tablature",
+    "body": [
+      "tablature {",
+      "    tuning standard",
+      "    frets ${1:22}",
+      "    capo 0",
+      "    fingering auto",
+      "    display tab",
+      "}"
+    ],
+    "description": "Configure a monophonic guitar tablature track"
   }
 }

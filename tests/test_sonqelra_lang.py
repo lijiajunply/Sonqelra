@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_example_matches_python_and_exports(tmp_path):
     source = (ROOT / 'examples/asdf.sonqelra').read_text(encoding='utf-8')
-    result = compile_source(source, filename='asdf.sonqelra')
+    result = compile_source(source, filename=str(ROOT / 'examples/asdf.sonqelra'))
     assert list(tmp_path.iterdir()) == []
     actual = result.scores[0].score
     expected = runpy.run_path(str(ROOT / 'examples/asdf.py'))['score']

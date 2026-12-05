@@ -99,3 +99,12 @@ execute_exports(result, base_dir=path.parent, exporters={"custom": export_custom
 ### VS Code 扩展
 
 仓库中的 [Sonqelra Language 扩展](vscode-sonqelra/README.md) 支持 `.sonqelra` 语法高亮和运行编译及导出命令。安装方法及 Python 解释器设置见扩展说明。
+
+
+### 吉他六线谱
+
+第一阶段支持标准调弦、单音旋律、自动及 API 手动指位，使用现有
+MusicXML 导出流程。见 [Python 示例](examples/guitar_tablature.py)、
+[DSL 示例](examples/guitar_tablature.sonqelra) 和
+[谱面验收结果](docs/tablature-acceptance/README.md)。吉他和弦、多声部、
+非标准调弦和变调夹将在后续阶段支持。

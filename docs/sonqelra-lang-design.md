@@ -167,3 +167,18 @@ number       = "-"? INT ("/" INT)? ;
 `score` 中的 `import score "作品名"` 注册本文件中此前定义的作品，使用 `score("作品名").fn.函数名(参数)` 或 `score("作品名").track."轨道名"` 引用。作品必须唯一，不能前向引用，且导入不会自动增加轨道。函数保留其定义时的闭包，按声明顺序可见。
 
 每个路径相对于包含它的源文件；嵌套脚本按各自路径解析，循环导入报错。模块在编译时读取，脚本的导出计划不会执行。MusicXML 支持未压缩的 partwise 格式，具体限制见 README。
+
+### 吉他六线谱（第一阶段）
+
+轨道可声明 `tablature { ... }`，在导出 MusicXML 时生成纯 TAB。字段
+`tuning standard`、`frets 22`、`capo 0`、`fingering auto`、`display tab`
+均可省略；默认分别为以上值。此版本只支持标准六弦、零变调夹和不重叠的单音，
+不支持的值以及重复字段会在编译时报错；重叠或超音域在导出时报告。
+Python 与 C# 支持相同声明。完整示例见
+`examples/guitar_tablature.sonqelra`。
+
+Python API 使用 `sonqelra.tablature.arrange_guitar`，并可按
+`TabEventRef(track_index, event_index)` 传入 `TabConstraints(string, fret)`。
+事件序号依据 `iter_events()` 的原始展开顺序。求解将每音品位作为基础代价，
+相邻音加入 `2 * 品位差 + 弦号差`；任意正长度休止重置移动代价，同成本按
+整段弦号、品位字典序选取。配置或音符快照不匹配的预计算结果会被拒绝。

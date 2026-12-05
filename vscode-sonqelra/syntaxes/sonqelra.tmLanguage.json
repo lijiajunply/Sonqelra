@@ -37,6 +37,14 @@
       ]
     },
     {
+      "name": "keyword.control.tablature.sonqelra",
+      "match": "\\btablature\\b(?=\\s*\\{)"
+    },
+    {
+      "name": "keyword.other.tablature.sonqelra",
+      "match": "^\\s*\\K(?:tuning|frets|capo|fingering|display)\\b(?=\\s+(?:standard|auto|tab|-?\\d+)\\s*(?://.*)?$)"
+    },
+    {
       "name": "keyword.control.sonqelra",
       "match": "\\b(?:score|tempo|meter|key|melody|let|fn|return|track|instrument|percussion|play|export|import)\\b"
     },

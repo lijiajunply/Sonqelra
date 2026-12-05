@@ -64,3 +64,13 @@ test('comments and strings do not create symbols or scopes', () => {
   const text = 'score "let fake {" {\n // let ghost = 1 }\n let real = 1\n play real\n}';
   assert.deepEqual(language.visibleSymbols(text, text.indexOf('play')).map(x => x.name), ['real']);
 });
+
+test('tablature syntax and snippets retain identifier visibility', () => {
+  const grammar = require('../syntaxes/sonqelra.tmLanguage.json');
+  assert.ok(grammar.patterns.some(p => p.name === 'keyword.control.tablature.sonqelra'));
+  assert.ok(grammar.patterns.some(p => p.name === 'keyword.other.tablature.sonqelra'));
+  const snippets = require('../snippets/sonqelra.json');
+  assert.ok(snippets['Guitar tablature'].body.some(line => line.includes('frets')));
+  const text = 'score "x" {\n let tablature = note(E4, 1)\n track t {\n tablature { frets 22 }\n play tablature\n }\n}';
+  assert.deepEqual(language.visibleSymbols(text, text.indexOf('play')).map(x => x.name), ['tablature']);
+});

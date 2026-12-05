@@ -14,7 +14,10 @@ from dataclasses import dataclass, field
 
 from fractions import Fraction
 from sonqelra.core.base import Music
-from typing import TypeAlias
+from typing import TypeAlias, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from sonqelra.tablature import TablatureSettings
 
 # 乐器类型
 Instrument: TypeAlias = str  # TODO: 设计乐器类型
@@ -112,8 +115,11 @@ class Track:
     name: str
     is_percussion: bool = False
     controls: tuple[ControlChange | PitchBend, ...] = ()
+    tablature: "TablatureSettings | None" = None
 
     def __post_init__(self) -> None:
+        if self.is_percussion and self.tablature is not None:
+            raise ValueError("Percussion tracks cannot use tablature")
         if not self.name:
             raise ValueError("Track name must not be empty")
         if not self.instrument:

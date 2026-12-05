@@ -15,13 +15,24 @@ def _child(parent, name, value=None, **attributes):
     return element
 
 
-def sonqelra_to_musicxml(score: Score, file: str | Path) -> None:
+def sonqelra_to_musicxml(score: Score, file: str | Path, *, tablature=None) -> None:
     """Write a MusicXML score, preserving exact musical timing.
 
     Meter changes must fall at bar boundaries. MIDI controls and pitch bends
     are not represented; percussion is written as pitched notes.
     """
-    events = [list(track.music.iter_events()) for track in score.tracks]
+    from sonqelra.tablature import arrange_guitar, validate_arrangement
+    arrangements = {}
+    supplied = tablature or {}
+    for index, arrangement in supplied.items():
+        if not 0 <= index < len(score.tracks) or score.tracks[index].tablature is None:
+            raise ValueError("Invalid tablature track index")
+        validate_arrangement(score, index, arrangement)
+    for index, track in enumerate(score.tracks):
+        if track.tablature is not None:
+            arrangements[index] = supplied[index] if index in supplied else arrange_guitar(score, index)
+    events = [list(arrangements[i].events) if i in arrangements else list(track.music.iter_events())
+              for i, track in enumerate(score.tracks)]
     end = max((Fraction(track.music.duration) for track in score.tracks), default=Fraction(0))
     metadata_end = max(score.tempo_map.tempo[-1][0], score.meter_map.meter[-1][0])
     meters = score.meter_map.meter
@@ -66,14 +77,15 @@ def sonqelra_to_musicxml(score: Score, file: str | Path) -> None:
 
     for index, track_events in enumerate(events, 1):
         part = _child(root, "part", id=f"P{index}")
-        voices: list[list[Event]] = []
+        arrangement = arrangements.get(index - 1)
+        voices = []
         ends: list[Fraction] = []
-        for event in sorted(track_events, key=lambda e: (e.start, e.pitch.midi, e.duration)):
+        for event_index, event in sorted(enumerate(track_events), key=lambda pair: (pair[1].start, pair[1].pitch.midi, pair[0])):
             voice = next((i for i, last in enumerate(ends) if last <= event.start), len(ends))
             if voice == len(ends):
                 voices.append([])
                 ends.append(Fraction(0))
-            voices[voice].append(event)
+            voices[voice].append((event_index, event))
             ends[voice] = event.start + event.duration
         if not voices:
             voices.append([])
@@ -88,8 +100,19 @@ def sonqelra_to_musicxml(score: Score, file: str | Path) -> None:
                 _child(time, "beat-type", signature.denominator)
                 if number == 1:
                     clef = _child(attributes, "clef")
-                    _child(clef, "sign", "G")
-                    _child(clef, "line", 2)
+                    _child(clef, "sign", "TAB" if arrangement else "G")
+                    _child(clef, "line", 5 if arrangement else 2)
+                    if arrangement:
+                        details = _child(attributes, "staff-details")
+                        _child(details, "staff-lines", 6)
+                        for string, midi in enumerate(arrangement.settings.guitar.tuning, 1):
+                            from sonqelra.core import Pitch
+                            pitch = Pitch.from_midi(midi)
+                            tuning = _child(details, "staff-tuning", line=str(7 - string))
+                            _child(tuning, "tuning-step", pitch.step)
+                            if pitch.accidental:
+                                _child(tuning, "tuning-alter", pitch.accidental)
+                            _child(tuning, "tuning-octave", pitch.octave)
             for tempo_start, bpm in score.tempo_map.tempo:
                 if start <= tempo_start < stop:
                     direction = _child(measure, "direction")
@@ -104,7 +127,7 @@ def sonqelra_to_musicxml(score: Score, file: str | Path) -> None:
                 if voice_index > 1:
                     _child(_child(measure, "backup"), "duration", int((stop - start) * divisions))
                 cursor = start
-                for event in voice:
+                for event_index, event in voice:
                     event_end = event.start + event.duration
                     if event.start >= stop or event_end <= start:
                         continue
@@ -112,7 +135,8 @@ def sonqelra_to_musicxml(score: Score, file: str | Path) -> None:
                     if onset > cursor:
                         _write_note(measure, None, onset - cursor, divisions, voice_index)
                     _write_note(measure, event, offset - onset, divisions, voice_index,
-                                event.start < onset, event_end > offset)
+                                event.start < onset, event_end > offset,
+                                arrangement.positions[event_index] if arrangement else None)
                     cursor = offset
                 if cursor < stop:
                     _write_note(measure, None, stop - cursor, divisions, voice_index)
@@ -120,7 +144,7 @@ def sonqelra_to_musicxml(score: Score, file: str | Path) -> None:
     ET.ElementTree(root).write(file, encoding="utf-8", xml_declaration=True)
 
 
-def _write_note(measure, event, duration, divisions, voice, tie_stop=False, tie_start=False):
+def _write_note(measure, event, duration, divisions, voice, tie_stop=False, tie_start=False, position=None):
     note = _child(measure, "note")
     if event is None:
         _child(note, "rest")
@@ -161,9 +185,14 @@ def _write_note(measure, event, duration, divisions, voice, tie_stop=False, tie_
         modification = _child(note, "time-modification")
         _child(modification, "actual-notes", chosen[2].denominator)
         _child(modification, "normal-notes", chosen[2].numerator)
-    if tie_stop or tie_start:
+    if tie_stop or tie_start or position is not None:
         notations = _child(note, "notations")
         if tie_stop:
             _child(notations, "tied", type="stop")
         if tie_start:
             _child(notations, "tied", type="start")
+
+        if position is not None:
+            technical = _child(notations, "technical")
+            _child(technical, "string", position.string)
+            _child(technical, "fret", position.fret)
