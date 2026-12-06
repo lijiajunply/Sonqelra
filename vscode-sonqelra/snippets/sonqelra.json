@@ -116,6 +116,11 @@
       "    display tab",
       "}"
     ],
-    "description": "Configure a monophonic guitar tablature track"
+    "description": "Configure a guitar tablature track"
+  },
+  "Guitar position": {
+    "prefix": "tab position",
+    "body": ["tab(${1:note(E4, 1)}, string: ${2:2}, fret: ${3:5})"],
+    "description": "Lock a music fragment to a guitar string and fret"
   }
 }

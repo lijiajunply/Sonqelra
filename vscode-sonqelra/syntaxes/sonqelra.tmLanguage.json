@@ -42,7 +42,7 @@
     },
     {
       "name": "keyword.other.tablature.sonqelra",
-      "match": "^\\s*\\K(?:tuning|frets|capo|fingering|display)\\b(?=\\s+(?:standard|auto|tab|-?\\d+)\\s*(?://.*)?$)"
+      "match": "^\\s*\\K(?:tuning|frets|capo|fingering|display|min_fret|max_fret|preferred_fret|prefer_open)\\b(?=\\s+(?:standard|auto|tab|true|false|-?\\d+)\\s*(?://.*)?$)"
     },
     {
       "name": "keyword.control.sonqelra",

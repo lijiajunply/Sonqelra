@@ -20,7 +20,7 @@ function activate(context) {
         items.push(item);
       }
       if (pipeline) return items;
-      for (const word of ['score', 'tempo', 'meter', 'key', 'major', 'minor', 'melody', 'let', 'fn', 'return', 'track', 'instrument', 'percussion', 'tablature', 'tuning', 'frets', 'capo', 'fingering', 'display', 'standard', 'auto', 'tab', 'play', 'export', 'import', 'midi', 'musicxml', 'sonqelra', 'module', 'true', 'false', 'Pitch', 'Music', 'Int', 'Number', 'Interval', 'List']) {
+      for (const word of ['score', 'tempo', 'meter', 'key', 'major', 'minor', 'melody', 'let', 'fn', 'return', 'track', 'instrument', 'percussion', 'tablature', 'tuning', 'frets', 'capo', 'fingering', 'display', 'min_fret', 'max_fret', 'preferred_fret', 'prefer_open', 'standard', 'auto', 'tab', 'play', 'export', 'import', 'midi', 'musicxml', 'sonqelra', 'module', 'true', 'false', 'Pitch', 'Music', 'Int', 'Number', 'Interval', 'List']) {
         items.push(new vscode.CompletionItem(word, vscode.CompletionItemKind.Keyword));
       }
       for (const symbol of language.visibleSymbols(text, offset)) {

@@ -76,9 +76,10 @@ class Parser:
             self.take(); self.take('{'); self.nl(); items=[]
             while not self.is_('}'):
                 field=self.take('IDENT')
-                if field.value not in ('tuning','frets','capo','fingering','display'):
+                if field.value not in ('tuning','frets','capo','fingering','display',
+                                       'min_fret','max_fret','preferred_fret','prefer_open'):
                     raise ParseError('Unknown tablature field', field.span)
-                value = self.take('INT' if field.value in ('frets','capo') else 'IDENT')
+                value = self.take('INT' if field.value in ('frets','capo','min_fret','max_fret','preferred_fret') else 'IDENT')
                 items.append(self.node(field.value, field, int(value.value) if value.kind == 'INT' else value.value))
                 self.end()
             self.take('}'); return self.node(k,s,None,items)

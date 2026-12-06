@@ -1,5 +1,5 @@
 """Immutable guitar configuration, constraints, snapshots and diagnostics."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 from sonqelra.core.atomic import Event
 
@@ -25,10 +25,22 @@ class GuitarConfig:
 class TablatureSettings:
     guitar: GuitarConfig = GuitarConfig()
     display: str = 'tab'
+    min_fret: int = 0
+    max_fret: int | None = None
+    preferred_fret: int | None = None
+    prefer_open: bool = False
 
     def __post_init__(self):
         if self.display != 'tab':
             raise ValueError('only tab display is supported')
+        for name in ('min_fret', 'max_fret', 'preferred_fret'):
+            value = getattr(self, name)
+            if value is not None and (type(value) is not int or not 0 <= value <= self.guitar.frets):
+                raise ValueError(f'{name} must be within the guitar fret range')
+        if self.min_fret is None or self.max_fret is not None and self.min_fret > self.max_fret:
+            raise ValueError('min_fret must not exceed max_fret')
+        if type(self.prefer_open) is not bool:
+            raise ValueError('prefer_open must be a boolean')
 
 
 @dataclass(frozen=True, order=True)
@@ -44,9 +56,33 @@ class TabPosition:
 
 
 @dataclass(frozen=True)
+class TabSourcePosition:
+    line: int
+    column: int
+
+
+@dataclass(frozen=True)
+class TabSourceSpan:
+    filename: str
+    start: TabSourcePosition
+    end: TabSourcePosition
+
+
+@dataclass(frozen=True)
 class TabConstraints:
     string: int | None = None
     fret: int | None = None
+    min_fret: int | None = None
+    max_fret: int | None = None
+    source: object | None = field(default=None, compare=False, kw_only=True)
+    related_sources: tuple[object, ...] = field(default=(), compare=False, kw_only=True)
+
+
+@dataclass(frozen=True)
+class TabRelatedEvent:
+    ref: TabEventRef
+    source: object | None = None
+    note_source: object | None = None
 
 
 @dataclass(frozen=True)
@@ -54,12 +90,16 @@ class TabDiagnostic:
     code: str
     message: str
     ref: TabEventRef | None = None
+    source: object | None = None
+    related: tuple[TabRelatedEvent, ...] = ()
+    note_source: object | None = None
 
 
 class TabError(ValueError):
-    def __init__(self, code, message, ref=None):
-        self.diagnostic = TabDiagnostic(code, message, ref)
+    def __init__(self, code, message, ref=None, source=None, related=(), note_source=None):
+        self.diagnostic = TabDiagnostic(code, message, ref, source, tuple(related), note_source)
         self.code, self.ref = code, ref
+        self.status = {'TAB_NO_SOLUTION': 'no_solution', 'TAB_BUDGET_EXHAUSTED': 'budget_exhausted'}.get(code, 'invalid_input')
         super().__init__(f'{code}: {message}')
 
 
@@ -71,12 +111,11 @@ class TabArrangement:
     events: tuple[Event, ...]
     positions: tuple[TabPosition, ...]  # original expansion order
     cost: int
-
+    optimal: bool = True
+    diagnostics: tuple[TabDiagnostic, ...] = ()
+    declarations: tuple[TabConstraints | None, ...] | None = None
+    effective_constraints: tuple[TabConstraints | None, ...] | None = None
 
     @property
     def status(self) -> str:
         return 'success'
-
-    @property
-    def diagnostics(self) -> tuple[TabDiagnostic, ...]:
-        return ()

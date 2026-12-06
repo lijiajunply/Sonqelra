@@ -29,8 +29,8 @@ def test_candidates_and_manual_constraint():
 
 
 def test_overlap_and_range():
-    with pytest.raises(TabError, match='TAB_OVERLAP'):
-        arrange_guitar(score(N('E4', 2) | N('G4', 1)))
+    result = arrange_guitar(score(N('E4', 2) | N('G4', 1)))
+    assert result.positions[0].string != result.positions[1].string
     with pytest.raises(TabError, match='TAB_RANGE'):
         arrange_guitar(score(N('C1', 1)))
 
@@ -83,7 +83,7 @@ def test_shared_phase1_fixtures(tmp_path):
     import json
     from pathlib import Path
     fixture = json.loads((Path(__file__).parent / 'fixtures/tablature/phase1.json').read_text())
-    assert fixture['contract_version'] == 1
+    assert fixture['contract_version'] == 2
     for case in fixture['cases']:
         s = compile_source(case['source'], filename='fixture.sonqelra').scores[0].score
         assert s.tracks[0].tablature.guitar.frets == case['frets']
@@ -195,9 +195,11 @@ def test_shared_phase1_declaration_diagnostics():
 def test_tablature_does_not_change_midi_playback(tmp_path):
     from sonqelra.backends import sonqelra_to_midi
     from mido import MidiFile
+    from sonqelra.tablature import constrain
     music = N('E2', 1) + N('F#4', 1) + Rest(1) + N('G4', 2)
+    annotated = constrain(N('E2', 1), string=6, fret=0) + constrain(N('F#4', 1), min_fret=2) + Rest(1) + N('G4', 2)
     plain = Score((Track(music, 'Acoustic Guitar (steel)', 'Guitar'),), 'Playback')
-    tab = score(music)
+    tab = score(annotated)
     plain_path, tab_path = tmp_path / 'plain.mid', tmp_path / 'tab.mid'
     sonqelra_to_midi(plain, plain_path)
     sonqelra_to_midi(tab, tab_path)

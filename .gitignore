@@ -13,5 +13,7 @@ wheels/
 *.mp3
 *.wav
 *.musicxml
+!docs/tablature-acceptance/phase2.musicxml
+!tests/fixtures/tablature/source-locations.musicxml
 
 .DS_Store

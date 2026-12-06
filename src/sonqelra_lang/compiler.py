@@ -7,6 +7,7 @@ from sonqelra.backends import midi_to_sonqelra, musicxml_to_sonqelra
 from sonqelra.core import Pitch, Note, Rest, Sequence, Parallel
 from sonqelra.core.base import Music
 from sonqelra.core.work import Score, Track, TempoMap, MeterMap, TimeSignature
+from sonqelra.tablature.annotations import SourcedMusic
 from .exporters import DEFAULT_EXPORTERS, Exporter
 from .errors import SemanticError, ExportError
 from .parser import parse
@@ -112,13 +113,23 @@ def _evaluate(n, env):
     fail(n,f'Unsupported expression {k}')
 
 def call(n,name,args,kwargs,env):
+    if name == 'tab' and name not in env:
+        if len(args) != 1 or not kwargs or set(kwargs) - {'string', 'fret', 'min_fret', 'max_fret'}:
+            fail(n, 'tab expects music and named guitar constraints')
+        from sonqelra.tablature import constrain
+        music = require(n, args[0], 'Music')
+        string = require(n, kwargs['string'], 'Int') if 'string' in kwargs else None
+        fret = require(n, kwargs['fret'], 'Int') if 'fret' in kwargs else None
+        lower = require(n, kwargs['min_fret'], 'Int') if 'min_fret' in kwargs else None
+        upper = require(n, kwargs['max_fret'], 'Int') if 'max_fret' in kwargs else None
+        return constrain(music, string=string, fret=fret, min_fret=lower, max_fret=upper, _source=n.span)
     if name in ('chord','sequence'):
         if len(args)!=1 or set(kwargs)-{'duration','velocity'} or 'duration' not in kwargs: fail(n,f'{name} expects a pitch list and named duration, with optional velocity')
         pitches=require(n,args[0],'List<Pitch>'); duration=require(n,kwargs['duration'],'Number'); velocity=kwargs.get('velocity',80)
         require(n,velocity,'Int')
         if duration<=0 or not 0<=velocity<=127: fail(n,'Invalid duration or velocity')
         notes=tuple(Note(p,Fraction(duration)*4,velocity) for p in pitches)
-        return Parallel(notes) if name=='chord' else Sequence(notes)
+        return SourcedMusic(Parallel(notes) if name=='chord' else Sequence(notes), n.span)
     if kwargs: fail(n,'Named arguments are not supported here')
     if name in BUILTINS:
         counts={'note':(2,3),'rest':(1,),'transpose':(2,),'repeat':(2,)}
@@ -127,7 +138,7 @@ def call(n,name,args,kwargs,env):
             p=require(n,args[0],'Pitch'); duration=require(n,args[1],'Number'); velocity=args[2] if len(args)==3 else 80
             require(n,velocity,'Int')
             if duration<=0 or not 0<=velocity<=127: fail(n,'Invalid duration or velocity')
-            return Note(p,Fraction(duration),velocity)
+            return SourcedMusic(Note(p,Fraction(duration),velocity), n.span)
         if name=='rest':
             duration=require(n,args[0],'Number')
             if duration<0: fail(n,'Rest duration must be non-negative')
@@ -215,6 +226,12 @@ def infer(n, env):
                 named[arg.value]=ty
         def check(actual, expected):
             if actual != expected and not (expected=='Number' and actual=='Int'): fail(n,f'Expected {expected}, got {actual}')
+        if name == 'tab' and name not in env:
+            if len(args) != 1 or not named or set(named) - {'string', 'fret', 'min_fret', 'max_fret'}:
+                fail(n, 'tab expects music and named guitar constraints')
+            check(args[0], 'Music')
+            for value in named.values(): check(value, 'Int')
+            return 'Music'
         if name in ('chord','sequence'):
             if len(args)!=1 or set(named)-{'duration','velocity'} or 'duration' not in named: fail(n,'Invalid named arguments')
             check(args[0],'List<Pitch>'); check(named['duration'],'Number')
@@ -318,7 +335,7 @@ def _compile_source(source, filename, active):
                             
                             try: p=Pitch.parse(pitch); p.midi
                             except ValueError as exc: raise SemanticError(str(exc),note.span,cause=exc) from exc
-                            notes.append(Note(p,Fraction(a,b)*4,velocity))
+                            notes.append(SourcedMusic(Note(p,Fraction(a,b)*4,velocity), note.span))
                     bind(local,n.value,Sequence(tuple(notes)),n)
                 elif n.kind=='track':
                     if not n.value: fail(n,'Track name must not be empty')
@@ -340,9 +357,20 @@ def _compile_source(source, filename, active):
                                 fail(options[name], f'Unsupported {name}')
                         frets = options['frets'].value if 'frets' in options else 22
                         if not 1 <= frets <= 2**31 - 1: fail(options['frets'], 'frets must be positive and fit in an integer')
+                        for name in ('min_fret', 'max_fret', 'preferred_fret'):
+                            if name in options and not 0 <= options[name].value <= frets:
+                                fail(options[name], f'{name} must be within the guitar fret range')
+                        if 'min_fret' in options and 'max_fret' in options and options['min_fret'].value > options['max_fret'].value:
+                            fail(options['min_fret'], 'min_fret must not exceed max_fret')
+                        if 'prefer_open' in options and options['prefer_open'].value not in ('true', 'false'):
+                            fail(options['prefer_open'], 'prefer_open must be true or false')
                         if 'percussion' in parts and parts['percussion'].value:
                             fail(tab, 'Percussion tracks cannot use tablature')
-                        settings = TablatureSettings(GuitarConfig.standard(frets))
+                        settings = TablatureSettings(GuitarConfig.standard(frets),
+                            min_fret=options['min_fret'].value if 'min_fret' in options else 0,
+                            max_fret=options['max_fret'].value if 'max_fret' in options else None,
+                            preferred_fret=options['preferred_fret'].value if 'preferred_fret' in options else None,
+                            prefer_open='prefer_open' in options and options['prefer_open'].value == 'true')
                     track=Track(music,parts['instrument'].value,n.value,parts['percussion'].value if 'percussion' in parts else False, tablature=settings)
                     try: track.instrument_to_midi_program()
                     except ValueError as exc: raise SemanticError(str(exc),parts['instrument'].span,cause=exc) from exc
@@ -377,4 +405,11 @@ def execute_exports(result, *, base_dir, exporters: dict[str, Exporter] | None =
         seen.add(target); targets.append((plan,target,exporter))
     for plan,target,exporter in targets:
         try: exporter(plan.score.score,str(target))
-        except Exception as exc: raise ExportError(f'{plan.format} export failed: {exc}',plan.span,cause=exc) from exc
+        except Exception as exc:
+            diagnostic = getattr(exc, 'diagnostic', None)
+            span = diagnostic.source if diagnostic is not None and diagnostic.source is not None else plan.span
+            related = getattr(diagnostic, 'related', ())
+            locations = [f'{location.filename}:{location.start.line}:{location.start.column}'
+                         for r in related if (location := r.source or r.note_source) is not None]
+            suffix = f" (related: {', '.join(locations)})" if locations else ''
+            raise ExportError(f'{plan.format} export failed: {exc}{suffix}',span,cause=exc) from exc

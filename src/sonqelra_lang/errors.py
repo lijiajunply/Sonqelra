@@ -7,4 +7,7 @@ class SonqelraError(Exception):
 class LexError(SonqelraError): pass
 class ParseError(SonqelraError): pass
 class SemanticError(SonqelraError): pass
-class ExportError(SonqelraError): pass
+class ExportError(SonqelraError):
+    @property
+    def diagnostic(self):
+        return getattr(self.cause, 'diagnostic', None)

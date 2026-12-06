@@ -21,7 +21,7 @@ def sonqelra_to_musicxml(score: Score, file: str | Path, *, tablature=None) -> N
     Meter changes must fall at bar boundaries. MIDI controls and pitch bends
     are not represented; percussion is written as pitched notes.
     """
-    from sonqelra.tablature import arrange_guitar, validate_arrangement
+    from sonqelra.tablature import arrange_polyphonic, validate_arrangement, TabError
     arrangements = {}
     supplied = tablature or {}
     for index, arrangement in supplied.items():
@@ -30,7 +30,19 @@ def sonqelra_to_musicxml(score: Score, file: str | Path, *, tablature=None) -> N
         validate_arrangement(score, index, arrangement)
     for index, track in enumerate(score.tracks):
         if track.tablature is not None:
-            arrangements[index] = supplied[index] if index in supplied else arrange_guitar(score, index)
+            if index in supplied:
+                arrangements[index] = supplied[index]
+            else:
+                result = arrange_polyphonic(score, index)
+                if result.arrangement is None:
+                    code = 'TAB_BUDGET_EXHAUSTED' if result.status == 'budget_exhausted' else 'TAB_NO_SOLUTION'
+                    diagnostic = result.diagnostics[0] if result.diagnostics else None
+                    raise TabError(code, 'unable to arrange guitar track',
+                                   diagnostic.ref if diagnostic else None,
+                                   diagnostic.source if diagnostic else None,
+                                   diagnostic.related if diagnostic else (),
+                                   diagnostic.note_source if diagnostic else None)
+                arrangements[index] = result.arrangement
     events = [list(arrangements[i].events) if i in arrangements else list(track.music.iter_events())
               for i, track in enumerate(score.tracks)]
     end = max((Fraction(track.music.duration) for track in score.tracks), default=Fraction(0))
@@ -81,7 +93,11 @@ def sonqelra_to_musicxml(score: Score, file: str | Path, *, tablature=None) -> N
         voices = []
         ends: list[Fraction] = []
         for event_index, event in sorted(enumerate(track_events), key=lambda pair: (pair[1].start, pair[1].pitch.midi, pair[0])):
-            voice = next((i for i, last in enumerate(ends) if last <= event.start), len(ends))
+            chord_voice = next((i for i, voice in enumerate(voices)
+                                if arrangement and voice[-1][1].start == event.start and
+                                voice[-1][1].duration == event.duration), None)
+            voice = chord_voice if chord_voice is not None else next(
+                (i for i, last in enumerate(ends) if last <= event.start), len(ends))
             if voice == len(ends):
                 voices.append([])
                 ends.append(Fraction(0))
@@ -127,6 +143,7 @@ def sonqelra_to_musicxml(score: Score, file: str | Path, *, tablature=None) -> N
                 if voice_index > 1:
                     _child(_child(measure, "backup"), "duration", int((stop - start) * divisions))
                 cursor = start
+                previous = None
                 for event_index, event in voice:
                     event_end = event.start + event.duration
                     if event.start >= stop or event_end <= start:
@@ -134,18 +151,22 @@ def sonqelra_to_musicxml(score: Score, file: str | Path, *, tablature=None) -> N
                     onset, offset = max(start, event.start), min(stop, event_end)
                     if onset > cursor:
                         _write_note(measure, None, onset - cursor, divisions, voice_index)
+                    chord = previous is not None and previous.start == event.start and previous.duration == event.duration
                     _write_note(measure, event, offset - onset, divisions, voice_index,
                                 event.start < onset, event_end > offset,
-                                arrangement.positions[event_index] if arrangement else None)
+                                arrangement.positions[event_index] if arrangement else None, chord=chord)
                     cursor = offset
+                    previous = event
                 if cursor < stop:
                     _write_note(measure, None, stop - cursor, divisions, voice_index)
     ET.indent(root, space="  ")
     ET.ElementTree(root).write(file, encoding="utf-8", xml_declaration=True)
 
 
-def _write_note(measure, event, duration, divisions, voice, tie_stop=False, tie_start=False, position=None):
+def _write_note(measure, event, duration, divisions, voice, tie_stop=False, tie_start=False, position=None, *, chord=False):
     note = _child(measure, "note")
+    if chord:
+        _child(note, "chord")
     if event is None:
         _child(note, "rest")
     else:
