@@ -77,10 +77,21 @@ class Parser:
             while not self.is_('}'):
                 field=self.take('IDENT')
                 if field.value not in ('tuning','frets','capo','fingering','display',
-                                       'min_fret','max_fret','preferred_fret','prefer_open'):
+                                       'min_fret','max_fret','preferred_fret','prefer_open','shift_cost'):
                     raise ParseError('Unknown tablature field', field.span)
-                value = self.take('INT' if field.value in ('frets','capo','min_fret','max_fret','preferred_fret') else 'IDENT')
-                items.append(self.node(field.value, field, int(value.value) if value.kind == 'INT' else value.value))
+                if field.value == 'tuning' and self.is_('['):
+                    self.take('['); pitches = []
+                    if not self.is_(']'):
+                        while True:
+                            pitch = self.take('PITCH')
+                            pitches.append(self.node('pitch', pitch, pitch.value))
+                            if not self.is_(','): break
+                            self.take(',')
+                    self.take(']')
+                    items.append(self.node(field.value, field, None, pitches))
+                else:
+                    value = self.take('INT' if field.value in ('frets','capo','min_fret','max_fret','preferred_fret','shift_cost') else 'IDENT')
+                    items.append(self.node(field.value, field, int(value.value) if value.kind == 'INT' else value.value))
                 self.end()
             self.take('}'); return self.node(k,s,None,items)
         if k == 'instrument' and context == 'track': self.take(); return self.node(k,s,self.take('STRING').value)

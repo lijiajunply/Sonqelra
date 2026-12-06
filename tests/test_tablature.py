@@ -28,6 +28,16 @@ def test_candidates_and_manual_constraint():
         arrange_guitar(s, constraints={TabEventRef(0, 0): TabConstraints(1, 5)})
 
 
+def test_arrangement_from_another_tuning_or_capo_is_stale(tmp_path):
+    original = score(N('E4', 1))
+    cached = arrange_guitar(original)
+    for guitar in (GuitarConfig.drop_d(), GuitarConfig.standard(capo=2)):
+        changed = Score((Track(N('E4', 1), 'Acoustic Guitar (steel)', 'Guitar',
+                               tablature=TablatureSettings(guitar)),), 'Tab')
+        with pytest.raises(TabError, match='TAB_STALE'):
+            sonqelra_to_musicxml(changed, tmp_path / 'stale.musicxml', tablature={0: cached})
+
+
 def test_overlap_and_range():
     result = arrange_guitar(score(N('E4', 2) | N('G4', 1)))
     assert result.positions[0].string != result.positions[1].string
@@ -75,8 +85,9 @@ play theme
     assert result.scores[0].score.tracks[0].tablature.guitar.frets == 12
     with pytest.raises(SemanticError, match='Duplicate frets'):
         compile_source(text.replace('frets 12', 'frets 12\nfrets 20'))
-    with pytest.raises(SemanticError, match='Unsupported capo'):
-        compile_source(text.replace('capo 0', 'capo 2'))
+    assert compile_source(text.replace('capo 0', 'capo 2')).scores[0].score.tracks[0].tablature.guitar.capo == 2
+    with pytest.raises(SemanticError, match='capo must be within'):
+        compile_source(text.replace('capo 0', 'capo 13'))
 
 
 def test_shared_phase1_fixtures(tmp_path):
@@ -189,7 +200,10 @@ def test_shared_phase1_declaration_diagnostics():
             compile_source(case['source'], filename='fixture.sonqelra')
         assert (exc.value.span.filename, exc.value.span.start.line, exc.value.span.start.column) == (
             'fixture.sonqelra', case['line'], case['column'])
-        assert str(exc.value).endswith(case['message'])
+        if case.get('message_contains'):
+            assert case['message'] in str(exc.value)
+        else:
+            assert str(exc.value).endswith(case['message'])
 
 
 def test_tablature_does_not_change_midi_playback(tmp_path):
@@ -207,3 +221,166 @@ def test_tablature_does_not_change_midi_playback(tmp_path):
         return [(m.type, m.note, m.velocity, m.time) for track in MidiFile(path).tracks
                 for m in track if m.type in ('note_on', 'note_off')]
     assert notes(plain_path) == notes(tab_path)
+
+
+def test_custom_tuning_and_capo_candidates():
+    from sonqelra.tablature.candidates import candidates
+    from sonqelra.tablature import GuitarConfig, TabPosition, TablatureSettings
+
+    guitar = GuitarConfig(frets=12, tuning=[40, 64, 55, 50, 45, 38], capo=2)
+    assert guitar.tuning == (40, 64, 55, 50, 45, 38)
+    assert TabPosition(1, 0) in candidates(42, guitar)
+    assert TabPosition(2, 10) in candidates(76, guitar)
+    assert TabPosition(2, 11) not in candidates(77, guitar)
+    assert TabPosition(6, 0) in candidates(40, GuitarConfig.drop_d(capo=2))
+    with pytest.raises(ValueError):
+        GuitarConfig(tuning=(40, 45))
+    with pytest.raises(ValueError):
+        GuitarConfig(frets=12, capo=13)
+    with pytest.raises(ValueError):
+        TablatureSettings(guitar, max_fret=11)
+
+
+def test_dsl_drop_d_and_capo():
+    source = '''score "Guitar" {
+ track guitar {
+ instrument "Acoustic Guitar (steel)"
+ tablature {
+ tuning drop_d
+ capo 2
+ frets 12
+ }
+ play note(E2, 1)
+ }
+}'''
+    guitar = compile_source(source).scores[0].score.tracks[0].tablature.guitar
+    assert guitar == GuitarConfig.drop_d(12, 2)
+
+
+def test_dsl_custom_tuning_preserves_string_order():
+    source = '''score "Guitar" {
+ track guitar {
+ instrument "Acoustic Guitar (steel)"
+ tablature {
+ tuning [E2, E4, G3, D3, A2, D2]
+ capo 2
+ }
+ play note(E2, 1)
+ }
+}'''
+    guitar = compile_source(source).scores[0].score.tracks[0].tablature.guitar
+    assert guitar.tuning == (40, 64, 55, 50, 45, 38)
+    with pytest.raises(SemanticError, match='six pitches'):
+        compile_source(source.replace('E2, E4, G3, D3, A2, D2', 'E2, E4'))
+    with pytest.raises(SemanticError):
+        compile_source(source.replace('E2, E4', 'C10, E4'))
+
+
+def test_musicxml_tuning_capo_and_fingering_roundtrip(tmp_path):
+    from sonqelra.backends import musicxml_to_sonqelra
+    from sonqelra.tablature import constrain
+
+    tuning = (40, 64, 55, 50, 45, 38)
+    music = constrain(N('E2', 1), string=6, fret=0)
+    original = Score((Track(music, 'Acoustic Guitar (steel)', 'Guitar',
+                            tablature=TablatureSettings(GuitarConfig(22, tuning, 2))),), 'Crossed')
+    path = tmp_path / 'crossed.musicxml'
+    sonqelra_to_musicxml(original, path)
+    imported = musicxml_to_sonqelra(path)
+    assert imported.tracks[0].tablature.guitar == GuitarConfig(22, tuning, 2)
+    assert arrange_guitar(imported).positions == (TabPosition(6, 0),)
+    sonqelra_to_musicxml(imported, path)
+    root = ET.parse(path)
+    assert root.findtext('.//staff-details/capo') == '2'
+    assert root.findtext('.//technical/string') == '6'
+    assert root.findtext('.//technical/fret') == '0'
+
+
+def test_dual_staff_roundtrip_and_ambiguous_pair(tmp_path):
+    from sonqelra.backends import musicxml_to_sonqelra
+    from sonqelra.tablature import constrain
+    music = constrain(N('E4', 5), string=1, fret=0)
+    settings = TablatureSettings(GuitarConfig.standard(), display='standard_and_tab')
+    source = Score((Track(music, 'Acoustic Guitar (steel)', 'Guitar', tablature=settings),), 'Dual')
+    path = tmp_path / 'dual.musicxml'
+    sonqelra_to_musicxml(source, path)
+    xml = ET.parse(path)
+    assert xml.findtext('.//staff-type') == 'alternate'
+    assert xml.findtext('.//transpose/octave-change') == '-1'
+    pitched = xml.findall('.//note[pitch]')
+    assert [(n.findtext('staff'), n.findtext('pitch/octave')) for n in pitched] == [
+        ('1', '5'), ('2', '4'), ('1', '5'), ('2', '4')]
+    imported = musicxml_to_sonqelra(path)
+    assert [e.pitch.midi for e in imported.tracks[0].music.iter_events()] == [64]
+    assert imported.tracks[0].tablature.display == 'standard_and_tab'
+    assert arrange_guitar(imported).positions == (TabPosition(1, 0),)
+    pitched[0].find('pitch/step').text = 'F'
+    xml.write(path)
+    with pytest.raises(ValueError, match='association'):
+        musicxml_to_sonqelra(path)
+
+
+def test_standard_guitar_staff_writes_octave_transposition(tmp_path):
+    from sonqelra.backends import musicxml_to_sonqelra
+    settings = TablatureSettings(display='standard')
+    source = Score((Track(N('E4', 1), 'Acoustic Guitar (steel)', 'Guitar', tablature=settings),), 'Standard')
+    path = tmp_path / 'standard.musicxml'
+    sonqelra_to_musicxml(source, path)
+    xml = ET.parse(path)
+    assert xml.findtext('.//clef/sign') == 'G'
+    assert xml.findtext('.//note/pitch/octave') == '5'
+    assert xml.findtext('.//transpose/octave-change') == '-1'
+    assert next(musicxml_to_sonqelra(path).tracks[0].music.iter_events()).pitch.midi == 64
+
+
+def test_dual_staff_sustained_bass_polyphony_roundtrip(tmp_path):
+    from sonqelra.backends import musicxml_to_sonqelra
+    music = N('E2', 5) | (N('E4', 1) + N('G4', 1))
+    source = Score((Track(music, 'Acoustic Guitar (steel)', 'Guitar',
+                          tablature=TablatureSettings(display='standard_and_tab')),), 'Poly')
+    arrangement = arrange_guitar(source)
+    path = tmp_path / 'poly-dual.musicxml'
+    sonqelra_to_musicxml(source, path)
+    root = ET.parse(path)
+    assert {n.findtext('voice') for n in root.findall('.//note[pitch]')} == {'1', '2', '3', '4'}
+    imported = musicxml_to_sonqelra(path)
+    assert imported.tracks[0].music.duration == source.tracks[0].music.duration
+    events = lambda s: sorted((e.start, e.duration, e.pitch.midi) for e in s.tracks[0].music.iter_events())
+    assert events(imported) == events(source)
+    def positioned(result):
+        return sorted((e.start, e.duration, e.pitch.midi, p.string, p.fret)
+                      for e, p in zip(result.events, result.positions))
+    assert positioned(arrange_guitar(imported)) == positioned(arrangement)
+
+
+def test_explicit_shift_cost_changes_arrangement_and_dsl():
+    music = N('A2', 1) + N('C3', 1)
+    def solve(weight):
+        s = Score((Track(music, 'Acoustic Guitar (steel)', 'Guitar',
+                         tablature=TablatureSettings(shift_cost=weight)),), 'Shift')
+        return arrange_guitar(s)
+    assert solve(0).positions == (TabPosition(5, 0), TabPosition(5, 3))
+    assert solve(10).positions == (TabPosition(6, 5), TabPosition(5, 3))
+    with pytest.raises(ValueError, match='shift_cost'):
+        TablatureSettings(shift_cost=-1)
+    source = '''score "G" {
+ track guitar {
+ instrument "Acoustic Guitar (steel)"
+ tablature { shift_cost 10 }
+ play note(A2, 1) + note(C3, 1)
+ }
+}'''
+    compiled = compile_source(source).scores[0].score
+    assert compiled.tracks[0].tablature.shift_cost == 10
+    assert arrange_guitar(compiled).positions == solve(10).positions
+    with pytest.raises(SemanticError, match='shift_cost'):
+        compile_source(source.replace('shift_cost 10', 'shift_cost -1'))
+
+
+def test_triplet_duration_uses_readable_eighth_note(tmp_path):
+    path = tmp_path / 'triplet.musicxml'
+    sonqelra_to_musicxml(score(N('E4', Fraction(1, 3))), path)
+    note = ET.parse(path).find('.//note[pitch]')
+    assert note.findtext('type') == 'eighth'
+    assert note.findtext('time-modification/actual-notes') == '3'
+    assert note.findtext('time-modification/normal-notes') == '2'

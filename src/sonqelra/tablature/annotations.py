@@ -37,6 +37,26 @@ class SourcedMusic(Music):
         yield from self.source.iter_events()
 
 
+@dataclass(frozen=True)
+class UnconstrainedMusic(Music):
+    """Explicitly discard constraints inside a fragment, preserving its events."""
+    source: Music
+
+    @property
+    def duration(self):
+        return self.source.duration
+
+    def iter_events(self):
+        yield from self.source.iter_events()
+
+
+def retab(music: Music) -> UnconstrainedMusic:
+    """Allow new fingering for a fragment; constraints added outside still apply."""
+    if not isinstance(music, Music):
+        raise TypeError('retab expects Music')
+    return UnconstrainedMusic(music)
+
+
 def constrain(music: Music, *, string: int | None = None, fret: int | None = None,
               min_fret: int | None = None, max_fret: int | None = None, _source=None,
               _related_sources=()) -> ConstrainedMusic:
@@ -106,6 +126,9 @@ def _expanded_constraints(music, inherited=()):
     # Exact types are intentional: subclasses may override iter_events.
     if type(music) is ConstrainedMusic:
         yield from _expanded_constraints(music.source, (*inherited, music.constraint))
+    elif type(music) is UnconstrainedMusic:
+        for _ in music.source.iter_events():
+            yield inherited
     elif type(music) is SourcedMusic:
         yield from _expanded_constraints(music.source, inherited)
     elif type(music) in (Sequence, Parallel):
@@ -145,6 +168,8 @@ def music_constraints(music: Music, track_index: int = 0):
 def _expanded_sources(music, inherited=None):
     if type(music) is SourcedMusic:
         yield from _expanded_sources(music.source, music.location)
+    elif type(music) is UnconstrainedMusic:
+        yield from _expanded_sources(music.source, inherited)
     elif type(music) is ConstrainedMusic:
         yield from _expanded_sources(music.source, inherited)
     elif type(music) in (Sequence, Parallel):

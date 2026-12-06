@@ -103,8 +103,9 @@ execute_exports(result, base_dir=path.parent, exporters={"custom": export_custom
 
 ### 吉他六线谱
 
-目前可使用标准调弦安排单音、和弦和多声部，并通过 Python API 或 DSL
-指定弦和品位，再使用现有 MusicXML 流程导出。见
+可使用标准、Drop D 或自定义六弦调弦及全弦变调夹安排单音、和弦和多声部，
+并通过 Python API 或 DSL 指定弦和品位，再使用现有 MusicXML 流程导出。见
 [Python 多声部示例](examples/guitar_polyphonic.py)、[多声部 DSL 示例](examples/guitar_polyphonic.sonqelra)
-和[谱面验收结果](docs/tablature-acceptance/README.md)。非标准调弦、变调夹、
-双谱表和吉他技法属于后续阶段。
+和 [Drop D、变调夹及双谱表示例](examples/guitar_drop_d_capo.sonqelra)。
+双谱表的记谱软件兼容性仍在验收；已有的检查见[谱面验收结果](docs/tablature-acceptance/README.md)。
+吉他技法属于后续阶段。

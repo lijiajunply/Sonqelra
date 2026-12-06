@@ -42,7 +42,7 @@
     },
     {
       "name": "keyword.other.tablature.sonqelra",
-      "match": "^\\s*\\K(?:tuning|frets|capo|fingering|display|min_fret|max_fret|preferred_fret|prefer_open)\\b(?=\\s+(?:standard|auto|tab|true|false|-?\\d+)\\s*(?://.*)?$)"
+      "match": "^\\s*\\K(?:tuning|frets|capo|fingering|display|min_fret|max_fret|preferred_fret|prefer_open|shift_cost)\\b(?=\\s+(?:standard|drop_d|standard_and_tab|auto|tab|true|false|-?\\d+|\\[[^\\]]*\\])\\s*(?://.*)?$)"
     },
     {
       "name": "keyword.control.sonqelra",
@@ -62,7 +62,7 @@
     },
     {
       "name": "support.function.sonqelra",
-      "match": "\\b(?:note|rest|chord|sequence|transpose|repeat)\\b(?=\\s*\\()"
+      "match": "\\b(?:note|rest|chord|sequence|transpose|repeat|tab|retab)\\b(?=\\s*\\()"
     },
     {
       "name": "constant.language.music.sonqelra",

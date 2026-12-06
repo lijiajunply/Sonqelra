@@ -14,6 +14,8 @@ wheels/
 *.wav
 *.musicxml
 !docs/tablature-acceptance/phase2.musicxml
+!docs/tablature-acceptance/phase3-*.musicxml
 !tests/fixtures/tablature/source-locations.musicxml
+!tests/fixtures/tablature/phase3-duration-*.musicxml
 
 .DS_Store

@@ -170,12 +170,30 @@ number       = "-"? INT ("/" INT)? ;
 
 ### 吉他六线谱
 
-轨道可声明 `tablature { ... }`，在导出 MusicXML 时生成纯 TAB。字段
+轨道可声明 `tablature { ... }`，在导出 MusicXML 时选择吉他谱表。字段
 `tuning standard`、`frets 22`、`capo 0`、`fingering auto`、`display tab`
-均可省略；默认分别为以上值。当前仅支持标准六弦、零变调夹，不支持的值及
-重复字段会在编译时报错；超音域或无法分配弦时在导出时报告。
+均可省略；默认分别为以上值。`tuning drop_d` 使用 Drop D 调弦，也可以写
+`tuning [E4, B3, G3, D3, A2, D2]` 显式指定六根弦。列表始终按照物理
+1—6 弦顺序，不会按音高排序。`capo` 是覆盖全部弦的变调夹位置；`frets`
+是从弦枕计数的物理最高品，而指位和把位范围均相对变调夹计数。错误弦数、
+无效音高或配置及重复字段会在编译时报错；超音域或无法分配弦时在导出时报告。
 Python 与 C# 支持相同声明。完整示例见
 `examples/guitar_tablature.sonqelra`。
+
+`display tab`、`display standard` 和 `display standard_and_tab` 分别生成
+六线谱、吉他五线谱和双谱表。五线谱采用高八度记谱及八度移调标记，模型中的
+音高仍是实际发声音高；双谱表的 TAB 标记为 alternate。具体排版和播放软件对
+alternate 谱表的处理需要分别验证。
+极端 MIDI 音域可能超出 MusicXML 的书写八度范围；此时导出会使用等音变音
+表示，并在高音边界采用发声八度记谱，以保持音高和 XML 合法性，谱面可读性
+仍取决于记谱软件。
+
+已安装 MuseScore 时，可用 `python -m sonqelra_lang render input.musicxml output.pdf
+--tool /path/to/mscore` 或 C# ConsoleApp 的 `render` 子命令生成 PDF；将输出扩展名
+改为 `.svg` 可生成 SVG，分多页时返回各页文件路径。`--timeout` 以秒为单位，
+默认 60 秒。排版工具是可选的，编译、自动指位和 MusicXML 导出不依赖它。
+适配器在临时副本中兼容 MuseScore 4.7 的 capo 和双谱表字号，不修改原始
+MusicXML；直接打开原文件时，MuseScore 可能将相对品位显示为物理品位。
 
 可以用 `tab(note(E4, 1), string: 2, fret: 5)` 指定弦品，或省略 `fret`
 只指定弦。`tab` 也可包装一段音乐，对其中每个音符施加相同约束；组合、
@@ -192,11 +210,13 @@ Python 与 C# 支持相同声明。完整示例见
 位置。`prefer_open true` 增加非空弦的代价，默认是 `false`。各项必须在
 乐器品数范围内，且最小品位不得大于最大品位。偏好可位于硬范围之外，
 此时求解仍须遵守硬范围。约束冲突时，错误提供事件及相关声明的源位置。
+`shift_cost 2` 控制相邻起音的每品换把代价，可设置为非负 32 位整数；0 表示
+不惩罚品位变化，默认 2 保持原先的求解行为，跨弦代价仍独立计算。
 
 Python API 使用 `sonqelra.tablature.arrange_guitar`，并可按
 `TabEventRef(track_index, event_index)` 传入 `TabConstraints(string, fret)`。
 事件序号依据 `iter_events()` 的原始展开顺序。求解将每音品位作为基础代价，
-相邻音加入 `2 * 品位差 + 弦号差`；任意正长度休止重置移动代价，同成本按
+相邻音加入 `shift_cost * 品位差 + 弦号差`；任意正长度休止重置移动代价，同成本按
 整段弦号、品位字典序选取。每次起音另加同时按弦音的最高与最低正品位之差
 （空弦不计入），指定偏好把位时每音加 `2 * abs(品位 - 偏好品位)`，偏好
 空弦时每个非空弦音加 2。配置、音符或内部约束快照不匹配的预计算结果会被拒绝。
@@ -211,5 +231,22 @@ MusicXML 导入会把支持的 `technical/string` 及可选 `fret` 绑定为音�
 约束，未标记的音符仍可自动分配。跨小节连音中如果仅一段带位置，可在
 对应关系唯一时继承；无法区分的同音连音会报错。导入的音乐本身不覆盖目标
 轨道的乐器或六线谱配置。导入后的冲突诊断会指向原 MusicXML 中音符开始标签，
-跨小节连音保留各片段的明确位置来源。非标准调弦、变调夹及双谱表导入属于
-后续阶段。
+要在新调弦下明确重新分配指位，可写 `retab(module("source")."Title".track."Guitar")`；
+它清除片段内部所有弦、品及把位约束，不改变音符、时值或来源，外层新加的
+`tab(...)` 约束仍有效。Python API 对应 `sonqelra.tablature.retab(music)`，
+C# API 对应 `new UnconstrainedMusic(music)`。`retab` 作为上下文函数名可被
+用户定义的同名函数覆盖。
+跨小节连音保留各片段的明确位置来源。包含完整六弦 `staff-tuning` 的轨道会
+恢复调弦和 `capo`；MusicXML 不携带物理最高品时，导入器取至少 22 品并确保
+能容纳谱中明确的品位。未完整指定的调弦或中途改变调弦会报错。对于标准谱表
+和标记为 alternate 的第二 TAB 谱表，导入器按起点、时值、实际音高和连音
+逐段核对两者，只导入一次音乐并保留 TAB 指位；不匹配或关联不明确时拒绝导入。
+
+导出会补齐小节中的休止；为保留原轨道的精确结束时间，Sonqelra 在标准
+MusicXML `miscellaneous-field` 中保存原时长和时间轴校验值。双端导入器在
+时间轴一致时恢复原时长；如外部编辑改变时间轴但保留了旧字段，导入会提示
+元数据过期，可移除对应的 `sonqelra:part-duration:*` 字段后按文件实际
+小节时长导入。`sonqelra:tablature:*` 字段同时保存物理品数、调弦、capo、
+谱表模式和求解偏好，使纯五线谱也能恢复吉他配置。它与实际谱表、调弦或
+时间轴冲突时会报错，避免静默采用旧配置。其他软件可能忽略或移除这些字段；
+移除后只恢复 MusicXML 本身明确携带的信息。

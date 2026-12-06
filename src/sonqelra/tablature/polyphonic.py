@@ -161,7 +161,7 @@ def arrange_polyphonic(score, track_index=0, constraints: Mapping[TabEventRef, T
                     return result('budget_exhausted')
                 expansions += 1
                 movement = 0 if previous is None or event.start > previous_end else (
-                    2 * abs(pos.fret - previous.fret) + abs(pos.string - previous.string))
+                    track.tablature.shift_cost * abs(pos.fret - previous.fret) + abs(pos.string - previous.string))
                 fretted = [p.fret for _, p in active if p.fret > 0]
                 if pos.fret > 0:
                     fretted.append(pos.fret)

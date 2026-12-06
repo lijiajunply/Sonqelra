@@ -113,6 +113,10 @@ def _evaluate(n, env):
     fail(n,f'Unsupported expression {k}')
 
 def call(n,name,args,kwargs,env):
+    if name == 'retab' and name not in env:
+        if len(args) != 1 or kwargs: fail(n, 'retab expects one music argument')
+        from sonqelra.tablature import retab
+        return retab(require(n, args[0], 'Music'))
     if name == 'tab' and name not in env:
         if len(args) != 1 or not kwargs or set(kwargs) - {'string', 'fret', 'min_fret', 'max_fret'}:
             fail(n, 'tab expects music and named guitar constraints')
@@ -226,6 +230,10 @@ def infer(n, env):
                 named[arg.value]=ty
         def check(actual, expected):
             if actual != expected and not (expected=='Number' and actual=='Int'): fail(n,f'Expected {expected}, got {actual}')
+        if name == 'retab' and name not in env:
+            if len(args) != 1 or named: fail(n, 'retab expects one music argument')
+            check(args[0], 'Music')
+            return 'Music'
         if name == 'tab' and name not in env:
             if len(args) != 1 or not named or set(named) - {'string', 'fret', 'min_fret', 'max_fret'}:
                 fail(n, 'tab expects music and named guitar constraints')
@@ -352,25 +360,46 @@ def _compile_source(source, filename, active):
                         for option in tab.children:
                             if option.kind in options: fail(option, f'Duplicate {option.kind}')
                             options[option.kind] = option
-                        for name, expected in (('tuning', 'standard'), ('capo', 0), ('fingering', 'auto'), ('display', 'tab')):
+                        for name, expected in (('fingering', 'auto'),):
                             if name in options and options[name].value != expected:
                                 fail(options[name], f'Unsupported {name}')
+                        display = options['display'].value if 'display' in options else 'tab'
+                        if display not in ('tab', 'standard', 'standard_and_tab'):
+                            fail(options['display'], 'Unsupported display')
                         frets = options['frets'].value if 'frets' in options else 22
                         if not 1 <= frets <= 2**31 - 1: fail(options['frets'], 'frets must be positive and fit in an integer')
+                        capo = options['capo'].value if 'capo' in options else 0
+                        if not 0 <= capo <= frets: fail(options['capo'], 'capo must be within the physical fret range')
+                        tuning = options['tuning'].value if 'tuning' in options else 'standard'
+                        if tuning is None:
+                            tuning_node = options['tuning']
+                            if len(tuning_node.children) != 6: fail(tuning_node, 'tuning must contain six pitches')
+                            pitches = []
+                            for pitch in tuning_node.children:
+                                try: pitches.append(Pitch.parse(pitch.value).midi)
+                                except ValueError as exc: raise SemanticError(str(exc), pitch.span, cause=exc) from exc
+                            guitar = GuitarConfig(frets=frets, tuning=tuple(pitches), capo=capo)
+                        elif tuning in ('standard', 'drop_d'):
+                            guitar = GuitarConfig.drop_d(frets, capo) if tuning == 'drop_d' else GuitarConfig.standard(frets, capo)
+                        else: fail(options['tuning'], 'Unsupported tuning')
                         for name in ('min_fret', 'max_fret', 'preferred_fret'):
-                            if name in options and not 0 <= options[name].value <= frets:
+                            if name in options and not 0 <= options[name].value <= frets - capo:
                                 fail(options[name], f'{name} must be within the guitar fret range')
                         if 'min_fret' in options and 'max_fret' in options and options['min_fret'].value > options['max_fret'].value:
                             fail(options['min_fret'], 'min_fret must not exceed max_fret')
                         if 'prefer_open' in options and options['prefer_open'].value not in ('true', 'false'):
                             fail(options['prefer_open'], 'prefer_open must be true or false')
+                        shift_cost = options['shift_cost'].value if 'shift_cost' in options else 2
+                        if not 0 <= shift_cost <= 2**31 - 1:
+                            fail(options['shift_cost'], 'shift_cost must be a nonnegative 32-bit integer')
                         if 'percussion' in parts and parts['percussion'].value:
                             fail(tab, 'Percussion tracks cannot use tablature')
-                        settings = TablatureSettings(GuitarConfig.standard(frets),
+                        settings = TablatureSettings(guitar, display=display,
                             min_fret=options['min_fret'].value if 'min_fret' in options else 0,
                             max_fret=options['max_fret'].value if 'max_fret' in options else None,
                             preferred_fret=options['preferred_fret'].value if 'preferred_fret' in options else None,
-                            prefer_open='prefer_open' in options and options['prefer_open'].value == 'true')
+                            prefer_open='prefer_open' in options and options['prefer_open'].value == 'true',
+                            shift_cost=shift_cost)
                     track=Track(music,parts['instrument'].value,n.value,parts['percussion'].value if 'percussion' in parts else False, tablature=settings)
                     try: track.instrument_to_midi_program()
                     except ValueError as exc: raise SemanticError(str(exc),parts['instrument'].span,cause=exc) from exc

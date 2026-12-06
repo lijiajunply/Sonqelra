@@ -29,6 +29,38 @@ def test_full_lock_conflicts_after_transpose_and_with_api_lock():
         arrange_guitar(score(locked), constraints={TabEventRef(0, 0): TabConstraints(2, 5)})
 
 
+def test_retab_imported_music_explicitly_discards_only_inner_constraints(tmp_path):
+    from sonqelra.backends import sonqelra_to_musicxml, musicxml_to_sonqelra
+    from sonqelra.tablature import retab
+    from sonqelra.tablature.annotations import music_sources
+    from sonqelra_lang import compile_source
+
+    path = tmp_path / 'original.musicxml'
+    sonqelra_to_musicxml(score(constrain(N('E4', 1), string=1, fret=0)), path)
+    imported = musicxml_to_sonqelra(path).tracks[0].music
+    settings = TablatureSettings(GuitarConfig.standard(capo=2))
+    def target(music):
+        return Score((Track(music, 'Acoustic Guitar (steel)', 'Guitar', tablature=settings),), 'New')
+    with pytest.raises(TabError, match='TAB_CONSTRAINT'):
+        arrange_guitar(target(imported))
+    reset = retab(imported)
+    assert tuple(reset.iter_events()) == tuple(imported.iter_events())
+    assert music_sources(reset) == music_sources(imported)
+    assert music_constraints(reset) == {}
+    assert arrange_guitar(target(reset)).positions[0].string == 2
+    assert music_constraints(constrain(reset, string=2))[TabEventRef(0, 0)].string == 2
+    source = '''import musicxml "original.musicxml"
+score "New" {
+ track Guitar {
+  instrument "Acoustic Guitar (steel)"
+  tablature { capo 2 }
+  play retab(module("original")."Tab".track."Guitar")
+ }
+}'''
+    compiled = compile_source(source, filename=str(tmp_path / 'test.sonqelra')).scores[0].score
+    assert arrange_guitar(compiled).positions[0].string == 2
+
+
 def test_parallel_identical_notes_keep_distinct_constraints():
     music = constrain(N('E4', 1), string=1) | constrain(N('E4', 1), string=2)
     assert music_constraints(music) == {TabEventRef(0, 0): TabConstraints(1),
